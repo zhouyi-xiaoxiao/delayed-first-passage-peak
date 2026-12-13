@@ -1,0 +1,22 @@
+# Geometry-controlled disappearance of a delayed first-passage peak under localized absorption
+
+> Reproduction package for a Brownian first-passage model with a localized sink, delayed-peak fold threshold, lattice checks, simulations, and formal certificates.
+
+## Scope
+
+Reproduction package for a Brownian first-passage model with a localized sink, delayed-peak fold threshold, lattice checks, simulations, and formal certificates. The repository README and its linked records are the authoritative source for equations, assumptions, results, and limitations.
+
+## Navigation
+
+- README: https://github.com/zhouyi-xiaoxiao/delayed-first-passage-peak#readme
+- Source tree: https://github.com/zhouyi-xiaoxiao/delayed-first-passage-peak/tree/main
+- Research portfolio: https://zhouyixiaoxiao.com/research/
+- Author: https://zhouyixiaoxiao.com/
+
+## Reproduction
+
+Use the commands documented in README.md and the repository's reproduction or test scripts. Do not infer results from filenames alone. Key entry points include the README, `code/`, `scripts/`, `tests/`, `research/`, `formal/`, or `site/` directories when present.
+
+## Citation
+
+Use CITATION.cff for the repository citation and cite the associated article or dissertation named in README.md.

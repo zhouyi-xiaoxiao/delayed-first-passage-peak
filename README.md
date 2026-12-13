@@ -187,3 +187,32 @@ Please cite the article and this archive: Xiaoxiao Zhouyi, *Reproduction package
 version v1.0.1, https://github.com/zhouyi-xiaoxiao/delayed-first-passage-peak (see
 `CITATION.cff`). The main branch carries documentation and licence-file updates made after that release. Verify the files from the archive root with `shasum -a 256 -c SHA256SUMS` (macOS)
 or `sha256sum -c SHA256SUMS` (Linux).
+
+## Common questions
+
+### What does this repository provide?
+It provides the research materials described above, including the documented source, records, and reproduction or verification entry points that are present in this repository.
+
+### How do I reproduce the results?
+Start with the repository-specific commands in the README. Run the listed environment setup first, then the named reproduction, test, or report-generation command.
+
+### Which claims are supported?
+Only results recorded in the README, papers, data records, tests, and certificates in this repository are in scope.
+
+## Related projects and author
+
+- Research portfolio: https://zhouyixiaoxiao.com/research/
+- Author: https://zhouyixiaoxiao.com/
+- GitHub: https://github.com/zhouyi-xiaoxiao
+
+### BibTeX
+
+```bibtex
+@software{zhouyi_delayed_first_passage_peak,
+  author = {Zhouyi, Xiaoxiao},
+  title = {Geometry-controlled disappearance of a delayed first-passage peak under localized absorption},
+  year = {2026},
+  url = {https://github.com/zhouyi-xiaoxiao/delayed-first-passage-peak}
+}
+```
+
