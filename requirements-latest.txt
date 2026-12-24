@@ -1,0 +1,12 @@
+# Lower limits instead of exact versions, for Python 3.13 and newer (requirements.txt has no wheels there).
+# With these versions the numbers agree with the article, but the regenerated data files and figure PDFs
+# need not be byte-identical to the stored ones: run "python reproduce_all.py --numbers-only".
+numpy>=2.0.2
+scipy>=1.17.1
+mpmath>=1.4.1
+# Matplotlib 3.11 places text slightly differently, and the layout check of code/fig2_threshold.py then
+# stops at a tick label of the inset (5.2) that is outside the axis range and not drawn.
+matplotlib>=3.9.4,<3.11
+pytest>=9.0.3
+# optional: Arb certificates (code/halfline_cusp_interval_newton.py, code/halfline_cusp_krawczyk.py)
+# python-flint>=0.9.0

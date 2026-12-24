@@ -45,15 +45,53 @@ measurement.
 
 ## Quick start
 
-Python 3.11 or 3.12 is required (the pinned NumPy 2.0.2 has no wheels for Python 3.13). From the
-archive root:
+Choose one of the two installations. Both create `.venv` in the archive root.
+
+**A. Exact versions, Python 3.11 or 3.12.** The versions that produced the stored outputs
+(`requirements.txt`; the pinned NumPy 2.0.2 has no wheels for Python 3.13 or newer):
 
 ```bash
-python3.12 -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
+git clone https://github.com/zhouyi-xiaoxiao/delayed-first-passage-peak.git
+cd delayed-first-passage-peak
+python3.12 -m venv .venv && source .venv/bin/activate
 python -m pip install -r requirements.txt
-python reproduce_all.py            # light: all computations, six figures, PASS/FAIL table
-python reproduce_all.py --full     # also rerun the simulations with the recorded seeds
+python reproduce_all.py                  # all computations, six figures, PASS/FAIL table
 ```
+
+**B. Newer Python (3.13, 3.14).** Current package versions, except that Matplotlib stays below 3.11
+(`requirements-latest.txt`; the file gives the reason):
+
+```bash
+git clone https://github.com/zhouyi-xiaoxiao/delayed-first-passage-peak.git
+cd delayed-first-passage-peak
+python3.14 -m venv .venv && source .venv/bin/activate     # or python3.13
+python -m pip install -r requirements-latest.txt
+python reproduce_all.py --numbers-only   # the same run; the exit code depends on the numbers only
+```
+
+On Windows, activate with `.venv\Scripts\activate`.
+
+What each platform reaches (runs of December 2026):
+
+| Platform | Installation | Numbers | Byte-for-byte comparisons |
+|---|---|---|---|
+| macOS, Apple silicon, Python 3.12 | A | all pass | all 12 pass |
+| macOS, Apple silicon, Python 3.13 | B | all pass | the 6 data files pass, the 6 figures are listed as DIFFERS |
+| macOS, Apple silicon, Python 3.14 | B | all pass | the 6 data files pass, the 6 figures are listed as DIFFERS |
+| macOS, x86_64 (Rosetta 2), Python 3.14 | B | two tolerances exceeded, see below | 4 data files and the 6 figures are listed as DIFFERS |
+
+On platforms other than the first use `--numbers-only`. In the x86_64 run two comparisons with the stored
+results exceeded their tolerance by round-off, which makes the exit code 1: the determinants in
+`dpma_cusp_endpoint_loci.csv`, which are finite differences, agree to 7.3×10⁻⁹ (tolerance 10⁻⁹), and the
+end-arrival density of Fig. 5(b) at its smallest compared values, about 10⁻⁸ of its maximum, agrees to
+1.1×10⁻⁵ (tolerance 10⁻⁶). The second one stops the step `dpma_channel_mc` and leaves its four
+comparisons without input; with the stop removed for a test they pass, so no value quoted in the article
+is affected. The x86_64 row combines a complete run with a rerun of seven steps after a correction and
+with the Matplotlib of installation B. In the Python 3.13 run the steps were divided into four
+parts that ran at the same time. Linux is not in the table; `.github/workflows/ci.yml` runs both
+installations there.
+
+`python reproduce_all.py --full` also reruns the simulations with the recorded seeds.
 
 `reproduce_all.py` runs every script listed below, writes all results below `outputs/`
 (`outputs/figures/`, `outputs/tables/`, `outputs/data/`, one log per step in `outputs/logs/`), and
@@ -61,6 +99,14 @@ ends with a table that compares each computed value with the value quoted in the
 (`outputs/summary.txt`). It also checks that the regenerated data files are identical to the
 stored ones in `data/` and that the regenerated figure PDFs are identical to the reference PDFs in
 `figures/`. The exit code is 0 only if every step and every comparison passes.
+With `--numbers-only`, a file that is not byte-identical is listed as DIFFERS and does not count as a
+failure on two conditions. Every number in a data file agrees with the stored one within the accuracy
+of the solver (relative 1e-8; on the fold lines at `b` < 5×10⁻⁴, 5e-6 for `b` and 2e-7 for `τ`) or to
+one unit in the last printed place. A figure is a complete PDF file with the stored page size; its
+drawing is not compared. Solver residuals and the two cutoff differences `delta_b` and `delta_tau` are
+near round-off and only have to stay as small as the solver allows; counts have to be equal. The
+tolerances of all other comparisons are the same in both modes, and the comparisons added by `--full`
+stay strict.
 `python reproduce_all.py --list` lists the steps; `--only STEP ...` runs a subset, and comparisons
 whose inputs come from steps that have not been run are then reported as NOT RUN rather than as
 failures (`--checks-only` repeats the comparisons on existing outputs). Every script can also be
@@ -80,14 +126,16 @@ modules of `formal/` that need no mathlib.
 
 ## Requirements
 
-Python 3.11 or 3.12. The stored outputs were produced with Python 3.12.13, NumPy 2.0.2, SciPy
+Python 3.11 or 3.12 with `requirements.txt`, or a newer Python with `requirements-latest.txt`. The
+stored outputs were produced with Python 3.12.13, NumPy 2.0.2, SciPy
 1.17.1, mpmath 1.4.1, Matplotlib 3.9.4 and pytest 9.0.3, with the dependencies of these packages
 pinned in `requirements.txt`, on macOS on Apple silicon (arm64; NumPy with the Accelerate BLAS).
-Every numerical comparison has a tolerance and is expected to pass on any platform. The comparisons that
+Every numerical comparison has a tolerance. The few that bound or resolve round-off itself can exceed it
+on another platform (see Quick start). The comparisons that
 require identical bytes (regenerated data files and figure PDFs, rerun simulations) are expected to
 hold on this reference platform with the pinned versions; elsewhere, last-digit differences of the
 system math library or of the font subsetting can make them report "differs" while all numerical
-comparisons pass. Optional: `python-flint==0.9.0` (Arb certificates), `pdffonts` from poppler (font
+comparisons pass (`--numbers-only` is meant for this case). Optional: `python-flint==0.9.0` (Arb certificates), `pdffonts` from poppler (font
 check of the figure PDFs), and Lean 4 (`formal/`; see `formal/README.md`).
 
 ## Contents
@@ -95,11 +143,13 @@ check of the figure PDFs), and Lean 4 (`formal/`; see `formal/README.md`).
 | Path | Contents |
 |---|---|
 | `reproduce_all.py` | driver: runs all steps and compares the results with the article |
-| `code/` | all scripts (see the map below); `paths.py` defines the input/output locations |
+| `requirements.txt`, `requirements-latest.txt` | exact package versions of the stored outputs; lower limits for newer Python |
+| `code/` | all scripts (see the map below); `paths.py` defines the input/output locations, `test_numbers_only.py` tests `--numbers-only` |
 | `data/` | stored inputs of the plot-only figure scripts and stored results of the simulations and certificates (see below) |
 | `data/reference_logs/` | logs of the full simulation runs (lattice Monte Carlo, Brownian dynamics, gate-width/time-step sweep) |
 | `figures/` | the six figure PDFs of the article, as reference outputs |
 | `formal/` | Lean 4 sources of the formally checked algebraic identities and of the exact checks of the certificate bounds |
+| `.github/workflows/ci.yml` | automatic run of `reproduce_all.py --numbers-only` on Linux |
 | `MANIFEST.csv`, `SHA256SUMS` | file list with sizes, roles and SHA-256 checksums |
 
 ## Map: article → script → data
@@ -174,9 +224,9 @@ the shortcut or at an end), from which `π_sc` and its standard error are recomp
 ## License
 
 The code (`code/`, `reproduce_all.py`, the Lean sources in `formal/`) and the build configuration
-(`requirements.txt`, `.gitignore`, `formal/lakefile.toml`, `formal/lean-toolchain`,
+(`requirements.txt`, `requirements-latest.txt`, `.github/`, `.gitignore`, `formal/lakefile.toml`, `formal/lean-toolchain`,
 `formal/lake-manifest.json`) are released under the MIT License (`LICENSE`). The data (`data/`),
-the figures (`figures/`) and the documentation (`README.md`, `formal/README.md`,
+the figures (`figures/`) and the documentation (`README.md`, `llms.txt`, `formal/README.md`,
 `formal/axioms_report.txt`, `CITATION.cff`, `MANIFEST.csv`, `SHA256SUMS`) are released under the
 Creative Commons Attribution 4.0 International License (`LICENSE-CC-BY-4.0`).
 
