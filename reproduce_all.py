@@ -15,6 +15,14 @@ Usage (from any directory):
     python reproduce_all.py --list       # list the steps
     python reproduce_all.py --only fig1_model_morphology dpma_halfline_bstar   # run a subset
     python reproduce_all.py --checks-only                                     # only compare numbers
+    python reproduce_all.py --numbers-only       # run as by default, but let the exit code depend on
+                                         # the numbers only (other platforms, newer packages)
+
+By default a regenerated data file or figure PDF that is not byte-identical to the stored one counts
+as a failure.  With --numbers-only it is listed as DIFFERS instead, on two conditions: every number in
+a data file agrees with the stored one (see data_agree), and a figure is a complete PDF file with the
+stored page size (its drawing is not compared).  Otherwise it is a FAIL.  No tolerance of any other comparison changes, and
+the comparisons added by --full stay strict.
 
 With --only or --checks-only, comparisons whose inputs have not been produced yet are reported as
 NOT RUN (not as failures).
@@ -171,6 +179,104 @@ def pdf_equal_except_date(a, b):
     return strip(Path(a).read_bytes()) == strip(Path(b).read_bytes())
 
 
+# Used by --numbers-only when a regenerated data file is not byte-identical to the stored one.  The
+# fold solver of dpma_offgate_phase.py stops at a residual of 2e-10 (5e-8 for b < 5e-4).  Through the
+# inverse Jacobian this leaves a relative uncertainty of at most 7e-9 in b and less in tau (for
+# b < 5e-4: 3e-6 in b, 1e-7 in tau), so that two correct runs agree to about these tolerances:
+SMALL_B = 5e-4
+DATA_RTOL = 1e-8
+SMALL_B_RTOL = {"b": 5e-6, "tau": 2e-7}       # b < SMALL_B; key: first part of the column name
+# differences between two solved values (kmax_convergence); absolute
+DELTA_ATOL = {"delta_b": 1e-8, "delta_tau": 1.5e-11}
+# Residuals are round-off and only have to be small.  The mirror rows of dpma_offgate_dense.csv are not
+# solved but evaluated, which adds the round-off that the script accepts (twice the solver tolerance).
+RESIDUAL_MAX = {False: 2e-10, True: 5e-8}     # key: b < SMALL_B?
+MIRROR_FACTOR = 3
+NUMBER = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+
+
+def flatten(path):
+    """[(name of the entry, value as written, small b?)] of a .csv, .json or text file."""
+    path = Path(path)
+    if path.suffix == ".csv":
+        return [(f"row {i} {row.get('param', '')} {key}", value, "b" in row and float(row["b"]) < SMALL_B)
+                for i, row in enumerate(rows(path), 1) for key, value in row.items()]
+    if path.suffix == ".json":
+        out = []
+
+        def walk(name, node, small):
+            if isinstance(node, dict):
+                b = node.get("b", node.get("b_direct"))
+                small = small if b is None else float(b) < SMALL_B
+                for key, value in node.items():
+                    walk(f"{name} {key}".strip(), value, small)
+            elif isinstance(node, list):
+                out.append((f"{name} length", str(len(node)), False))
+                for i, value in enumerate(node):
+                    walk(f"{name} {i}", value, small)
+            else:
+                out.append((name, repr(node) if isinstance(node, float) else str(node), small))
+
+        walk("", jload(path), False)
+        return out
+    out = []
+    for i, line in enumerate(text(path).splitlines(), 1):
+        out.append((f"line {i} wording", " ".join(NUMBER.sub("#", line).split()), False))
+        out += [(f"line {i} number {j}", value, False) for j, value in enumerate(NUMBER.findall(line), 1)]
+    return out
+
+
+def last_place(written):
+    """One unit in the last printed place of a decimal number with six or more significant digits;
+    0 for integers (counts) and short numbers (parameters), which have to be equal."""
+    mantissa, _, exponent = written.lower().partition("e")
+    decimals = mantissa.partition(".")[2]
+    if not decimals or len(re.sub(r"[-+.]", "", mantissa).lstrip("0")) < 6:
+        return 0.0
+    return 10.0 ** (int(exponent or 0) - len(decimals))
+
+
+def data_agree(new, stored):
+    """(text, ok?): same entries, same wording, and every number equal to the stored one within the
+    tolerances above or one unit in the last printed place (see last_place)."""
+    a, b = flatten(new), flatten(stored)
+    if [name for name, _, _ in a] != [name for name, _, _ in b]:
+        return f"DIFFERENT ENTRIES ({len(a)} vs {len(b)} stored)", False
+    worst = 0.0
+    for (name, x, _), (_, y, small) in zip(a, b):
+        if x == y:
+            continue
+        if not (NUMBER.fullmatch(x) and NUMBER.fullmatch(y)):
+            return f"{name}: {x!r}, stored {y!r}"[:90], False
+        key = name.split()[-1]
+        difference = abs(float(x) - float(y))
+        if key.startswith("residual"):
+            if not 0 <= float(x) < RESIDUAL_MAX[small] * (MIRROR_FACTOR if " mirror " in name else 1):
+                return f"{name}: {x} is too large for round-off", False
+            continue
+        if key in DELTA_ATOL:
+            if not (float(x) >= 0 and difference <= DELTA_ATOL[key]):
+                return f"{name}: {x}, stored {y}", False
+            continue
+        rtol = SMALL_B_RTOL.get(key.split("_")[0], DATA_RTOL) if small else DATA_RTOL
+        if not difference <= max(rtol * abs(float(y)), 1.001 * last_place(y)):
+            return f"{name}: {x}, stored {y}", False
+        worst = max(worst, difference / max(abs(float(y)), 1e-300))
+    return f"bytes differ; all numbers agree (max relative difference {worst:.1e})", True
+
+
+def similar_pdf(new, stored):
+    """(text, ok?): a complete PDF file with the page size of the stored one and at least half its
+    length.  The drawing is not compared."""
+    a, b = Path(new).read_bytes(), Path(stored).read_bytes()
+    if not (a.startswith(b"%PDF-") and a.rstrip().endswith(b"%%EOF") and 2 * len(a) >= len(b)):
+        return "not a complete PDF file", False
+    page = [[float(x) for x in re.search(rb"/MediaBox \[([^\]]*)\]", raw).group(1).split()] for raw in (a, b)]
+    if page[0] != page[1]:
+        return f"page size {page[0][2:]}, stored {page[1][2:]}", False
+    return "bytes differ; drawing not compared", True
+
+
 # ------------------------------------------------------------------------------------ checks
 def boundary_row(theta):
     for r in rows(TAB / "dpma_boundary_generated.csv"):
@@ -194,11 +300,13 @@ WINDOW_ROW = r"^\s+0\.\d\d\s+\[0\.05,[\d.]+\]\s+1\s+below=\[2\] above=\[0\]"
 
 
 def check_list():
-    """(quantity, value quoted in the paper, callable returning (computed text, pass?))."""
+    """(quantity, value quoted in the paper, callable returning (computed text, pass?)[, fallback]).
+
+    The byte-for-byte comparisons carry a fallback of the same form, used by --numbers-only."""
     C = []
 
-    def add(label, quoted, fn):
-        C.append((label, quoted, fn))
+    def add(label, quoted, fn, *fallback):
+        C.append((label, quoted, fn, *fallback))
 
     # --- Sec. III: release at the sink
     add("b_c(1/2) [Eq. (antip)]", "3.0764",
@@ -492,7 +600,8 @@ def check_list():
                  "dpma_offgate_dense.csv", "dpma_offgate_phase.json", "dpma_endpoint_law.txt"):
         add(f"regenerated {name} == data/{name}", "identical",
             lambda name=name: (lambda same: ("identical" if same else "differs", same))(
-                (TAB / name).read_bytes() == (DATA / name).read_bytes()))
+                (TAB / name).read_bytes() == (DATA / name).read_bytes()),
+            lambda name=name: data_agree(TAB / name, DATA / name))
     add("regenerated dpma_cusp_endpoint_loci.csv vs stored", "agree to 1e-9",
         lambda: (lambda d: (f"max relative difference {d:.1e}", d < 1e-9))(
             max(abs(float(a[k]) - float(b[k])) / max(abs(float(b[k])), 1e-300)
@@ -501,7 +610,8 @@ def check_list():
     for fig in FIGURES:
         add(f"{fig}.pdf == figures/{fig}.pdf", "identical",
             lambda fig=fig: (lambda same: ("identical" if same else "differs", same))(
-                pdf_equal_except_date(FIG / f"{fig}.pdf", REF_FIG / f"{fig}.pdf")))
+                pdf_equal_except_date(FIG / f"{fig}.pdf", REF_FIG / f"{fig}.pdf")),
+            lambda fig=fig: similar_pdf(FIG / f"{fig}.pdf", REF_FIG / f"{fig}.pdf"))
     return C
 
 
@@ -548,15 +658,19 @@ def full_checks():
     return C
 
 
-def evaluate(checks, partial=False):
+def evaluate(checks, partial=False, numbers_only=False):
     """Run the comparisons.  In a partial run (--only, --checks-only) a comparison whose input file
-    has not been produced yet is reported as NOT RUN instead of FAIL."""
-    lines, n_pass, n_fail, n_not_run = [], 0, 0, 0
+    has not been produced yet is reported as NOT RUN instead of FAIL.  With numbers_only, a failed
+    byte-for-byte comparison is reported as DIFFERS if its fallback passes."""
+    lines, n_pass, n_fail, n_not_run, n_differs = [], 0, 0, 0, 0
     width = max(len(c[0]) for c in checks)
-    for label, quoted, fn in checks:
+    for label, quoted, fn, *fallback in checks:
         try:
             shown, ok = fn()
             status = "PASS" if ok else "FAIL"
+            if numbers_only and fallback and not ok:
+                shown, ok = fallback[0]()
+                status = "DIFFERS" if ok else "FAIL"
         except FileNotFoundError as exc:
             shown = f"input not produced: {Path(exc.filename or '').name}"
             status = "NOT RUN" if partial else "FAIL"
@@ -565,8 +679,9 @@ def evaluate(checks, partial=False):
         n_pass += status == "PASS"
         n_fail += status == "FAIL"
         n_not_run += status == "NOT RUN"
+        n_differs += status == "DIFFERS"
         lines.append(f"{status:<7} {label:<{width}}  paper: {quoted}  |  computed: {shown}")
-    return lines, n_pass, n_fail, n_not_run
+    return lines, n_pass, n_fail, n_not_run, n_differs
 
 
 def main():
@@ -575,6 +690,8 @@ def main():
     ap.add_argument("--only", nargs="+", metavar="STEP", help="run only these steps")
     ap.add_argument("--list", action="store_true", help="list the steps and exit")
     ap.add_argument("--checks-only", action="store_true", help="skip the computations; compare outputs")
+    ap.add_argument("--numbers-only", action="store_true",
+                    help="list files that are not byte-identical as DIFFERS, not as failures, if their numbers agree")
     args = ap.parse_args()
     steps = STEPS + (FULL_STEPS if args.full else [])
     if args.list:
@@ -597,7 +714,8 @@ def main():
         results = run_steps(steps)
     failed_steps = [n for n, (status, _) in results.items() if status not in ("ok", "SKIP")]
     checks = check_list() + (full_checks() if args.full else [])
-    lines, n_pass, n_fail, n_not_run = evaluate(checks, partial=bool(args.only or args.checks_only))
+    lines, n_pass, n_fail, n_not_run, n_differs = evaluate(
+        checks, partial=bool(args.only or args.checks_only), numbers_only=args.numbers_only)
     header = [
         "=" * 100,
         "Comparison with the values quoted in the paper",
@@ -608,6 +726,7 @@ def main():
         f"steps run: {len(results)}; failed steps: {failed_steps if failed_steps else 'none'}; "
         f"skipped: {[n for n, (s, _) in results.items() if s == 'SKIP'] or 'none'}",
         f"checks: {n_pass} PASS, {n_fail} FAIL"
+        + (f", {n_differs} DIFFERS (not byte-identical; not counted as failures)" if n_differs else "")
         + (f", {n_not_run} NOT RUN (inputs of steps not run)" if n_not_run else "")
         + f"; total time {time.time() - t0:.0f} s",
     ]

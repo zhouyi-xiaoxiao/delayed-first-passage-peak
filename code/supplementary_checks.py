@@ -306,7 +306,7 @@ def partB():
     }
     for name, fn in variants.items():
         def eqs(v, fn=fn):
-            s, B = v
+            s, B = abs(v[0]), v[1]          # a first step to s < 0 (seen on x86_64) must not stop the solver
             h = 1e-4 * s
             f0, fp, fm = fn(s, B), fn(s + h, B), fn(s - h, B)
             fpp, fmm = fn(s + 2 * h, B), fn(s - 2 * h, B)
